@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:atompay_mobile/core/format/money.dart';
 import 'package:atompay_mobile/core/forms/form_controller.dart';
@@ -32,11 +33,16 @@ class PlaceOrderForm extends FormController {
   Future<PlacedOrder?> place({
     required int productId,
     required int kfsAmount,
+    String? requestId,
   }) async {
     final placed = await run(
       () => ref
           .read(productsRepositoryProvider)
-          .placeOrder(productId: productId, kfsAmount: kfsAmount),
+          .placeOrder(
+            productId: productId,
+            kfsAmount: kfsAmount,
+            requestId: requestId,
+          ),
     );
     if (placed != null) {
       // The order is in My orders at once, and the limit shrinks.
@@ -54,6 +60,16 @@ final placeOrderProvider =
       PlaceOrderForm.new,
     );
 
+/// A random id for one checkout (32 hex characters), so a second tap after
+/// a timeout returns the order already placed instead of a new one.
+String orderAttemptId([Random? random]) {
+  final r = random ?? Random.secure();
+  return List.generate(
+    16,
+    (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+}
+
 /// "Buy with AtomPay" (canvas `CheckoutDelivery`, `CheckoutReview`): two
 /// steps, delivery then review & accept. Delivery goes to the verified KYC
 /// address; nothing is paid in the app.
@@ -70,10 +86,17 @@ class _BuyScreenState extends ConsumerState<BuyScreen> {
   int _step = 1;
   bool _agreed = false;
 
+  /// One id for this checkout, sent with every tap of "Place order".
+  final String _requestId = orderAttemptId();
+
   Future<void> _place(Kfs kfs) async {
     final placed = await ref
         .read(placeOrderProvider.notifier)
-        .place(productId: widget.productId, kfsAmount: kfs.amountFinanced);
+        .place(
+          productId: widget.productId,
+          kfsAmount: kfs.amountFinanced,
+          requestId: _requestId,
+        );
     if (placed == null || !mounted) return;
     final router = GoRouter.of(context);
     // The checkout may have been opened from another tab (Home's "Within
