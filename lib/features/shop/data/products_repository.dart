@@ -64,10 +64,14 @@ class ProductsRepository {
 
   /// Atomshop places the order. [kfsAmount] is the statement's
   /// `amount_financed`; a changed price comes back as a 422 on `order`.
-  /// Never retried by itself: a timeout may still have placed it.
+  /// [requestId] is the same for every try of one checkout: the server
+  /// places one order per id and answers a repeat with that order, so the
+  /// customer tapping again after a timeout can't order twice. Never retried
+  /// by itself; the server already sends a dropped call to Atomshop again.
   Future<PlacedOrder> placeOrder({
     required int productId,
     required int kfsAmount,
+    String? requestId,
   }) => guard(() async {
     final r = await _dio.post<dynamic>(
       '/orders',
@@ -75,9 +79,11 @@ class ProductsRepository {
         'product_id': productId,
         'kfs_amount': kfsAmount,
         'accept_kfs': true,
+        if (requestId != null && requestId.isNotEmpty) 'request_id': requestId,
       },
-      // Atomshop places it while we wait; the server allows it 60 s.
-      options: Options(receiveTimeout: const Duration(seconds: 90)),
+      // Atomshop places it while we wait: the server allows it 60 s and
+      // tries a dropped call once more, so up to about two minutes.
+      options: Options(receiveTimeout: const Duration(seconds: 150)),
     );
     return PlacedOrder.fromJson(dataOf(r));
   });

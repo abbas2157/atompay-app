@@ -10,6 +10,7 @@ import 'package:atompay_mobile/features/launch/data/config_repository.dart';
 import 'package:atompay_mobile/features/notifications/data/notifications_repository.dart';
 import 'package:atompay_mobile/features/plans/data/plans_repository.dart';
 import 'package:atompay_mobile/features/shop/data/products_repository.dart';
+import 'package:atompay_mobile/features/shop/presentation/buy_screens.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/harness.dart';
@@ -227,6 +228,38 @@ void main() {
       final preview = await r.planPreview(47000);
       expect(preview.instalments, [15666, 15666, 15668]);
       expect(preview.processingFee, 1410);
+    });
+
+    test('one checkout tapped twice places one order', () async {
+      await signedIn(FakeScenario.approved);
+      h.server.inAppOrders = true;
+      final r = h.container.read(productsRepositoryProvider);
+      // The cheapest, so it fits the approved limit.
+      final product = (await r.products()).items.reduce(
+        (a, b) => a.price <= b.price ? a : b,
+      );
+      final kfs = await r.kfs(product.id);
+
+      final first = await r.placeOrder(
+        productId: product.id,
+        kfsAmount: kfs.amountFinanced,
+        requestId: 'checkout-1',
+      );
+      final again = await r.placeOrder(
+        productId: product.id,
+        kfsAmount: kfs.amountFinanced,
+        requestId: 'checkout-1',
+      );
+      expect(again.orderId, first.orderId);
+      expect(h.server.orders, hasLength(1));
+    });
+  });
+
+  group('orderAttemptId', () {
+    test('32 hex characters, new for every checkout', () {
+      final a = orderAttemptId();
+      expect(a, matches(RegExp(r'^[0-9a-f]{32}$')));
+      expect(orderAttemptId(), isNot(a));
     });
   });
 

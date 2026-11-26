@@ -111,6 +111,9 @@ class FakeServer implements HttpClientAdapter {
   Map<String, dynamic>? profile;
   final List<Map<String, dynamic>> assessments = [];
   final List<Map<String, dynamic>> orders = [];
+
+  /// `POST /orders` answers by request_id: a repeat gets the same order.
+  final Map<String, Map<String, dynamic>> _placedByRequest = {};
   final List<Map<String, dynamic>> notifications = [];
   final List<Map<String, dynamic>> complaints = [];
   final List<Map<String, dynamic>> sessions = [];
@@ -1337,6 +1340,9 @@ class FakeServer implements HttpClientAdapter {
       if (body['accept_kfs'] != true) {
         return invalid('accept_kfs', 'Accept the Key Fact Statement.');
       }
+      final requestId = '${body['request_id'] ?? ''}';
+      final earlier = _placedByRequest[requestId];
+      if (requestId.isNotEmpty && earlier != null) return (201, earlier, none);
       final (code, product) = _canOrder('${body['product_id']}');
       if (code != null) return code;
       final (pid, _, title, price, _, _) = product!;
@@ -1354,23 +1360,21 @@ class FakeServer implements HttpClientAdapter {
         ),
       );
       final m = price ~/ 3;
-      return (
-        201,
-        {
-          'data': {
-            'order_id': id,
-            'order_number': 'AS-0$id',
-            'product': title,
-            'total': price,
-            'advance': 0,
-            'months': 3,
-            'instalments': [m, m, price - 2 * m],
-            'area': (profile?['area'] as Map?)?['title'],
-            'status': 'pending',
-          },
+      final placed = <String, dynamic>{
+        'data': {
+          'order_id': id,
+          'order_number': 'AS-0$id',
+          'product': title,
+          'total': price,
+          'advance': 0,
+          'months': 3,
+          'instalments': [m, m, price - 2 * m],
+          'area': (profile?['area'] as Map?)?['title'],
+          'status': 'pending',
         },
-        none,
-      );
+      };
+      if (requestId.isNotEmpty) _placedByRequest[requestId] = placed;
+      return (201, placed, none);
     }
     if (segs.length == 3 &&
         segs[0] == 'profile' &&
