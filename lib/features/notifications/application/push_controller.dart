@@ -24,6 +24,7 @@ class PushController {
   final Ref _ref;
   final _subs = <StreamSubscription<Object?>>[];
   bool _started = false;
+  bool _disposed = false;
 
   PushMessaging get _push => _ref.read(pushMessagingProvider);
 
@@ -32,10 +33,23 @@ class PushController {
     if (_started || !_push.available) return;
     _started = true;
     unawaited(_push.start());
+    // These two are safe before Firebase is up — a broadcast controller and a
+    // static stream — and `opened` must attach synchronously, or the cold-start
+    // message [PushMessaging.start] replays is dropped before anyone listens.
     _subs
       ..add(_push.opened.listen((data) => open(routeForPush(data))))
-      ..add(_push.foreground.listen(_onForeground))
-      ..add(_push.tokenRefresh.listen((t) => unawaited(_register(t))));
+      ..add(_push.foreground.listen(_onForeground));
+    unawaited(_wireRegistration());
+  }
+
+  /// The rest waits for Firebase: [PushMessaging.tokenRefresh] reads
+  /// `FirebaseMessaging.instance`, which throws `[core/no-app]` until
+  /// `initializeApp()` has run. That throw used to escape [start] and skip
+  /// every line below it, so a token was never registered with the server.
+  Future<void> _wireRegistration() async {
+    await _push.start();
+    if (_disposed) return;
+    _subs.add(_push.tokenRefresh.listen((t) => unawaited(_register(t))));
     _ref
       ..listen(sessionProvider, (previous, next) {
         if (next is SignedIn && previous is! SignedIn) {
@@ -47,7 +61,7 @@ class PushController {
           unawaited(syncRegistration());
         }
       });
-    unawaited(syncRegistration());
+    await syncRegistration();
   }
 
   /// Registers this phone when everything allows it. Safe to call often.
@@ -79,6 +93,7 @@ class PushController {
   }
 
   void dispose() {
+    _disposed = true;
     for (final s in _subs) {
       unawaited(s.cancel());
     }
