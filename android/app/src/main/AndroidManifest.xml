@@ -58,6 +58,14 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/notification_accent" />
+        <!-- The channel the AtomPay server already names (FcmClient's
+             atompay_default). Without this the app created no channel at all and
+             the FCM SDK fell back to fcm_fallback_notification_channel, which is
+             importance 3 — the notification showed, but with no heads-up banner
+             (measured 26 Nov 2026). MainActivity creates it at IMPORTANCE_HIGH. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="atompay_default" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
